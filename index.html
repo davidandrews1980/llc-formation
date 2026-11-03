@@ -75,6 +75,10 @@ textarea{height:auto;min-height:6rem;padding:.75rem;resize:vertical}
 .chip{height:2.6rem;padding:0 .85rem;border-radius:.5rem;background:var(--paper);color:var(--ink);box-shadow:var(--shadow);font-size:.875rem}
 .chip.on{background:var(--ink);color:var(--paper)}
 .lock{height:2.7rem;border-radius:.45rem;background:var(--paper-2);display:flex;align-items:center;justify-content:space-between;padding:0 .75rem;font-size:.875rem}
+.more{margin-top:3.5rem}
+.more-card{display:block;text-decoration:none}.more-card:hover{background:var(--paper-2)}
+.more-ad{margin-top:1rem;border:1px dashed var(--line);border-radius:.6rem;padding:.8rem 1rem;text-align:center;background:var(--paper)}
+.more + .foot{margin-top:2.5rem}
 .foot{border-top:1px solid var(--line);background:var(--cream);padding:2.5rem 0;margin-top:3rem;font-size:.875rem;color:var(--mist)}
 .sticky{position:sticky;bottom:0;background:rgba(243,239,230,.94);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:.8rem 0;margin-top:1.5rem}
 .warn{color:var(--danger)}
@@ -350,8 +354,26 @@ function header(dark) {
     </div>
   </header>`;
 }
+const MORE_PATHWAY = [
+  ["Pathway Permissions","See what your apps can see. Plain-English permissions, clear risk flags and a power mode for Android.","https://play.google.com/store/apps/details?id=com.pathwaydevs.permissions","Coming to Google Play"],
+  ["PolicyPilot","Draft the policies your business runs on, right on the web.","https://pathwaydevs.online","Open PolicyPilot"],
+  ["Pathway Total Compliance","A privacy policy and terms in minutes. Answer a short questionnaire, download a ready-to-edit policy. Free, no account.","https://pathwayapps.tech","Open Total Compliance"],
+  ["AutoBridge","Free to use, with no subscription. Open it and see.","https://pathwaydevs.store","Open AutoBridge"],
+  ["Round Table","Stay at the table. Open talk, a project you can finish, or both, with a seat for every voice.","https://a.pathwaydevs.me","Open Round Table"],
+  ["AI Reality","Step into the room: a live conversation among multiple AIs.","https://b.pathwaydevs.me","Enter the room"]
+];
+function morePathway() {
+  return `<section class="wrap more" aria-labelledby="more-from-pathway" data-section="more-from-pathway">
+    <p class="kicker">Pathway</p>
+    <h2 id="more-from-pathway">More from Pathway</h2>
+    <p class="small mist" style="margin-top:.4rem;max-width:36rem">Small, sharp tools from the same workshop. Each one built to take you further.</p>
+    <div class="grid g3" style="margin-top:1.2rem">${MORE_PATHWAY.map(([n,b,h,c]) => `<a class="card more-card" href="${h}" target="_blank" rel="noopener"><strong style="font-family:Fraunces,Georgia,serif;font-size:1.05rem;color:var(--ink)">${n}</strong><span class="small mist" style="display:block;margin-top:.35rem">${b}</span><span class="kicker" style="display:block;margin-top:.7rem;color:var(--pine)">${c}</span></a>`).join("")}</div>
+    <!-- PAID AD SLOT: reserved for future sponsors. Replace the inner copy with a sold ad. -->
+    <aside class="more-ad" data-ad-slot="more-from-pathway-paid" aria-label="Sponsored placement"><p class="kicker">Sponsored · Paid ad slot</p><p class="small" style="margin:.25rem 0 0">Your ad here</p></aside>
+  </section>`;
+}
 function footer() {
-  return `<footer class="foot"><div class="wrap grid g3">
+  return morePathway() + `<footer class="foot"><div class="wrap grid g3">
     <div><p style="font-family:Fraunces,serif;font-size:1.2rem;color:var(--ink)">Pathway Formation</p>
       <p>Articles, an operating agreement, and a desk. State fees passed through at cost.</p><p class="tiny">Not a licensed attorney. Not legal advice.</p>
       <p class="tiny">Pathway Formation · Pathway Devs, a department of John Gault & Sons<br/>3933 S Lotz Rd, Suite 219, Canton, MI 48188<br/><a href="mailto:support@pathwaydevs.org">support@pathwaydevs.org</a><br/>© ${new Date().getFullYear()} John Gault & Sons</p></div>

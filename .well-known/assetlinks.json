@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.pathwaydevs.formation",
+      "sha256_cert_fingerprints": [
+        "1A:3A:FC:F0:C3:57:49:C3:3C:C3:D1:42:99:B2:DC:C8:43:B0:2E:79:85:1B:8E:50:57:DC:4C:DE:15:4D:53:99"
+      ]
+    }
+  }
+]
