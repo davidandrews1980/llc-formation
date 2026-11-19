@@ -7,8 +7,8 @@
 <meta name="description" content="Prepare your LLC articles of organization and file in any state. You pay only for the filing and the add-ons you choose. Not a licensed attorney. Not legal advice."/>
 <meta name="robots" content="index,follow"/>
 <link rel="canonical" href="https://pathwaydevs.software/"/>
-<link rel="icon" href="/public/favicon.svg" type="image/svg+xml"/>
-<link rel="apple-touch-icon" href="/public/crest.jpg"/>
+<link rel="icon" href="/public/favicon.png" type="image/png"/>
+<link rel="apple-touch-icon" href="/public/apple-touch-icon.png"/>
 <meta name="theme-color" content="#2c4a3e"/>
 <meta property="og:type" content="website"/>
 <meta property="og:site_name" content="Pathway Formation"/>
@@ -37,7 +37,9 @@ a{color:inherit}button,select,input,textarea{font:inherit}button{cursor:pointer}
 .wrap{max-width:72rem;margin:0 auto;padding:0 1rem}
 .top{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 0}
 .brand{display:flex;align-items:center;gap:.6rem;text-decoration:none;font-family:Fraunces,serif;font-size:1.15rem}
-.mark{width:1.6rem;height:1.6rem;border-radius:999px;background:var(--pine);color:var(--paper);display:grid;place-items:center;font-size:.7rem;font-weight:700}
+.mark{width:2.25rem;height:2.25rem;border-radius:.4rem;object-fit:cover;display:block;flex-shrink:0;background:#111}
+header.dark .mark{box-shadow:0 0 0 1px rgba(251,248,241,.35)}
+.foot-brand{font-family:Fraunces,serif;font-size:1.2rem;color:var(--ink);display:flex;align-items:center;gap:.5rem;margin:0}
 .nav{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
 .nav a,.ghost, .btn, .chip{display:inline-flex;align-items:center;justify-content:center;border:0;text-decoration:none}
 .nav a{padding:.4rem .7rem;color:var(--mist);font-size:.875rem}
@@ -340,9 +342,9 @@ function applyState(code) {
 
 function header(dark) {
   const r = route().path;
-  return `<header style="${dark ? "background:var(--ink);color:var(--paper)" : ""}">
+  return `<header class="${dark ? "dark" : ""}" style="${dark ? "background:var(--ink);color:var(--paper)" : ""}">
     <div class="wrap top">
-      <a class="brand" href="/"><span class="mark">P</span> Pathway Formation</a>
+      <a class="brand" href="/"><img class="mark" src="/public/crest-mark.png" width="36" height="36" alt="John Gault and Sons crest"/> Pathway Formation</a>
       <nav class="nav">
         <a href="/llc-name-check/">Free LLC Name Check</a>
         <a href="/form" class="${r.startsWith("/form")?"on":""}">Wizard</a>
@@ -374,7 +376,7 @@ function morePathway() {
 }
 function footer() {
   return morePathway() + `<footer class="foot"><div class="wrap grid g3">
-    <div><p style="font-family:Fraunces,serif;font-size:1.2rem;color:var(--ink)">Pathway Formation</p>
+    <div><p class="foot-brand"><img class="mark" src="/public/crest-mark.png" width="36" height="36" alt="John Gault and Sons crest"/> Pathway Formation</p>
       <p>Articles, an operating agreement, and a desk. State fees passed through at cost.</p><p class="tiny">Not a licensed attorney. Not legal advice.</p>
       <p class="tiny">Pathway Formation · Pathway Devs, a department of John Gault & Sons<br/>3933 S Lotz Rd, Suite 219, Canton, MI 48188<br/><a href="mailto:support@pathwaydevs.org">support@pathwaydevs.org</a><br/>© ${new Date().getFullYear()} John Gault & Sons</p></div>
     <div><p class="kicker">On the site</p>
