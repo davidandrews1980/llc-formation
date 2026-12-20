@@ -25,37 +25,65 @@ export function formEncode(obj, prefix = "", out = new URLSearchParams()) {
 }
 
 // Create a Checkout Session. Amounts in quote.items are computed on the server (netlify/lib/pricing.mjs).
-export async function createCheckoutSession({ order, quote, baseUrl }) {
+// `order` may be a saved desk order, or a quote-only check ({ id, email, llcName }).
+export const SITE_URL = "https://pathwaydevs.software";
+
+export function stripeSecretConfigured() {
+  const k = process.env.STRIPE_SECRET_KEY;
+  return typeof k === "string" && k.trim().length > 0;
+}
+
+function meta(v, n = 480) {
+  return String(v ?? "").slice(0, n);
+}
+
+export async function createCheckoutSession({ order, quote }) {
   const secret = process.env.STRIPE_SECRET_KEY;
   if (!secret) throw new Error("payments are not configured (STRIPE_SECRET_KEY missing)");
+  if (!quote || !Array.isArray(quote.items) || quote.items.length === 0 || !(quote.total > 0)) throw new Error("nothing to charge");
+  const addons = quote.items.slice(1).map((i) => i.name).join("; ") || "none";
+  const metadata = {
+    orderId: meta(order.id || "quote-check", 60),
+    app: "pathway-formation",
+    llcName: meta(order.llcName, 160),
+    state: meta(quote.stateName, 40),
+    stateCode: meta(quote.stateCode, 4),
+    addOns: meta(addons),
+    expectedTotalCents: String(quote.total),
+  };
+  const email = String(order.email || "").trim();
   const params = {
     mode: "payment",
-    success_url: `${baseUrl}/?paid=${encodeURIComponent(order.id)}#/app`,
-    cancel_url: `${baseUrl}/?canceled=${encodeURIComponent(order.id)}#/app`,
-    client_reference_id: order.id,
-    customer_email: order.email || undefined,
-    metadata: { orderId: order.id, app: "pathway-formation" },
-    payment_intent_data: { metadata: { orderId: order.id, app: "pathway-formation" } },
+    success_url: SITE_URL + "/?checkout=success&session_id={CHECKOUT_SESSION_ID}",
+    cancel_url: SITE_URL + "/?checkout=canceled",
+    client_reference_id: order.id ? meta(order.id, 200) : undefined,
+    customer_email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : undefined,
+    metadata,
+    payment_intent_data: { metadata },
     line_items: quote.items.map((i) => ({
       quantity: 1,
-      price_data: { currency: quote.currency, unit_amount: i.amount, product_data: { name: `Pathway Formation — ${i.name}` } },
+      price_data: { currency: quote.currency || "usd", unit_amount: i.amount, product_data: { name: i.name } },
     })),
   };
   const body = formEncode(params);
   // Same order + same contents => same session within Stripe's idempotency window (no double sessions on double-click).
   const idem = "pf-" + createHash("sha256").update(body.toString()).digest("hex").slice(0, 40);
-  const res = await fetch(`${STRIPE_API}/checkout/sessions`, {
+  const res = await fetch(STRIPE_API + "/checkout/sessions", {
     method: "POST",
     headers: {
-      authorization: `Bearer ${secret}`,
+      authorization: "Bearer " + secret,
       "content-type": "application/x-www-form-urlencoded",
       "idempotency-key": idem,
     },
     body,
+    signal: AbortSignal.timeout(8000),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json.url || !json.id) {
-    throw new Error(`stripe checkout failed (${res.status}${json?.error?.message ? ": " + json.error.message : ""})`);
+    throw new Error("stripe checkout failed (" + res.status + (json && json.error && json.error.message ? ": " + json.error.message : "") + ")");
+  }
+  if (typeof json.amount_total === "number" && json.amount_total !== quote.total) {
+    throw new Error("stripe checkout total did not match the quoted total");
   }
   return { id: json.id, url: json.url, amountTotal: json.amount_total, expiresAt: json.expires_at };
 }

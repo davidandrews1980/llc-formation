@@ -4,13 +4,13 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { blobCtx, blobGet, blobPut } from "../lib/blobs.mjs";
 import { serverQuote } from "../lib/pricing.mjs";
-import { paymentUrl } from "../lib/payment.mjs";
+import { createCheckoutSession } from "../lib/stripe.mjs";
 import { sendOrderEmail, EMAIL_TIMEOUT_MS } from "../lib/email.mjs";
 
 // Queue (work) statuses an operator can set.
 const STATUSES = new Set(["received", "in_progress", "filed", "cancelled"]);
 // Order (money) statuses. Only an operator (OPERATOR_KEY) can set "paid" or a paid amount.
-// Payment happens on the Stripe payment link (payer types the amount); nothing on the page can mark it paid.
+// Payment happens on a server-priced Stripe Checkout Session; nothing on the page can mark it paid.
 const ORDER_STATUSES = new Set(["due", "awaiting_payment", "paid"]);
 const MAX_ORDERS = 400;
 // Spam / quota guard: at most this many order emails per rolling hour (orders are still saved).
@@ -196,8 +196,9 @@ export function reduce(state, body) {
     const nextOrders = [order, ...orders].slice(0, MAX_ORDERS);
     const nextQueue = [...items, ...queue.filter((q) => !ids.has(q.id))].slice(0, MAX_ORDERS * 3);
     return {
-      ...out(200, { ...mine(nextOrders, nextQueue), orderId: id, payUrl: paymentUrl(order) }, { orders: nextOrders, queue: nextQueue }),
+      ...out(200, { ...mine(nextOrders, nextQueue), orderId: id }, { orders: nextOrders, queue: nextQueue }),
       notify: id,
+      checkoutOrder: id,
     };
   }
 
@@ -208,9 +209,11 @@ export function reduce(state, body) {
     if (!hit) return out(404, { ok: false, error: "order not on this desk" });
     if (hit.status === "paid") return out(409, { ok: false, error: "already paid" });
     hit.status = "awaiting_payment";
+    priceOrder(hit);
     return {
-      ...out(200, { ...mine(orders, queue), orderId: hit.id, payUrl: paymentUrl(hit) }, { orders, queue }),
+      ...out(200, { ...mine(orders, queue), orderId: hit.id }, { orders, queue }),
       notify: hit.id,
+      checkoutOrder: hit.id,
     };
   }
 
@@ -338,12 +341,31 @@ export async function handler(event) {
       ]);
     }
     const response = { ...result.response };
-    if (result.status < 300 && result.notify) {
+    // Checkout creation and the order email run side by side so both fit the function time limit.
+    const checkoutWork = (async () => {
+      if (!(result.status < 300 && result.checkoutOrder)) return;
+      // Dynamic Stripe Checkout: amount and line items come only from the server quote saved on the order.
+      const order = asList(result.state.orders).find((o) => o.id === result.checkoutOrder);
+      try {
+        if (!order || !order.quote) throw new Error("order has no server quote");
+        const sess = await createCheckoutSession({ order, quote: order.quote });
+        response.checkoutUrl = sess.url;
+        response.payUrl = sess.url;
+        response.sessionId = sess.id;
+        response.totalCents = order.quote.total;
+      } catch (err) {
+        console.error("checkout session failed for order " + result.checkoutOrder + ": " + String((err && err.message) || err).slice(0, 200));
+        response.checkoutError = "The secure payment page could not be opened. Your order is saved; please try Pay again in a minute.";
+      }
+    })();
+    const mailWork = (async () => {
+      if (!(result.status < 300 && result.notify)) return;
       const mail = await notifyOrder(ctx, result.state, result.notify, startedAt); // never throws; the redirect happens regardless
       // The submitter only gets the status word. The reason (emailError) is operator-view only.
       response.emailStatus = mail.status;
       response.emailRecorded = mail.recorded === true;
-    }
+    })();
+    await Promise.all([checkoutWork, mailWork]);
     return json(result.status, response, origin);
   } catch (err) {
     console.error("desk failed", err);

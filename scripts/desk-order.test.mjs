@@ -31,15 +31,26 @@ globalThis.fetch = async (input, init = {}) => {
     if (resendMode === "hang") return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
     return new Response('{"id":"stub"}', { status: 200 });
   }
+  if (url.href === "https://api.stripe.com/v1/checkout/sessions" && init.method === "POST") {
+    stripeCalls.push({ headers: init.headers, body: new URLSearchParams(String(init.body)) });
+    if (stripeMode === "fail") return new Response('{"error":{"message":"stub stripe failure"}}', { status: 402 });
+    const b = new URLSearchParams(String(init.body));
+    let total = 0;
+    for (const [k, v] of b) if (k.includes("[price_data][unit_amount]")) total += Number(v);
+    const n = stripeCalls.length;
+    return new Response(JSON.stringify({ id: "cs_test_stub" + n, url: "https://checkout.stripe.com/c/pay/cs_test_stub" + n, amount_total: total }), { status: 200 });
+  }
   throw new Error(`unexpected network call in test: ${url}`);
 };
+const stripeCalls = [];
+let stripeMode = "ok";
 
 const { handler: desk } = await import("../netlify/functions/desk.mjs");
 
 const ORIGIN = "https://pathwaydevs.software";
 const CLIENT = "client-aaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER = "client-bbbbbbbbbbbbbbbbbbbbbbbb";
-const LINK = "https://buy.stripe.com/3cIfZhd9cbg1eho5Mj1kA0l";
+const CHECKOUT = "https://checkout.stripe.com/";
 const call = async (body, headers = {}) => {
   const r = await desk({ httpMethod: "POST", headers: { origin: ORIGIN, host: "pathwaydevs.software", ...headers }, body: JSON.stringify(body) });
   return { status: r.statusCode, data: JSON.parse(r.body), headers: r.headers };
@@ -62,6 +73,7 @@ let orderId;
 
 test("place: saved, quoted total computed server-side, status awaiting payment, browser amount/status ignored", async () => {
   process.env.RESEND_API_KEY = "re_local_test_only";
+  process.env.STRIPE_SECRET_KEY = "sk_test_local_only";
   const r = await call(orderBody());
   assert.equal(r.status, 200);
   orderId = r.data.orderId;
@@ -74,14 +86,28 @@ test("place: saved, quoted total computed server-side, status awaiting payment, 
   log("place", { status: r.status, orderStatus: o.status, browserSentDue: 1, browserSentStatus: "paid", quotedTotalCents: o.due, emailStatus: r.data.emailStatus });
 });
 
-test("redirect URL: Stripe payment link + client_reference_id + prefilled_email", async () => {
+test("redirect URL: dynamic Stripe Checkout Session with server-priced line items", async () => {
+  const before = stripeCalls.length;
   const r = await call(orderBody());
-  const u = new URL(r.data.payUrl);
-  assert.equal(u.origin + u.pathname, LINK);
-  assert.equal(u.searchParams.get("client_reference_id"), r.data.orderId);
-  assert.equal(u.searchParams.get("prefilled_email"), "alice+test@example.com");
-  assert.match(r.data.payUrl, /prefilled_email=alice%2Btest%40example\.com/);
-  log("pay-url", { payUrl: r.data.payUrl });
+  assert.equal(r.status, 200);
+  assert.ok(r.data.checkoutUrl.startsWith(CHECKOUT));
+  assert.equal(r.data.payUrl, r.data.checkoutUrl);
+  assert.ok(r.data.sessionId.startsWith("cs_test_stub"));
+  assert.equal(r.data.totalCents, 40200);
+  const c = stripeCalls[before];
+  assert.equal(c.headers.authorization, "Bearer sk_test_local_only");
+  assert.equal(c.body.get("mode"), "payment");
+  assert.equal(c.body.get("client_reference_id"), r.data.orderId);
+  assert.equal(c.body.get("customer_email"), "alice+test@example.com");
+  assert.equal(c.body.get("success_url"), "https://pathwaydevs.software/?checkout=success&session_id={CHECKOUT_SESSION_ID}");
+  assert.equal(c.body.get("cancel_url"), "https://pathwaydevs.software/?checkout=canceled");
+  assert.equal(c.body.get("metadata[expectedTotalCents]"), "40200");
+  const items = [];
+  for (let i = 0; c.body.has(`line_items[${i}][price_data][unit_amount]`); i++) items.push([c.body.get(`line_items[${i}][price_data][product_data][name]`), Number(c.body.get(`line_items[${i}][price_data][unit_amount]`))]);
+  assert.deepEqual(items, [["Michigan state filing fee", 5000], ["Michigan state expedite", 5000], ["Expedite handling", 10000], ["EIN assistance", 9900], ["Extra OA pages", 400], ["Reminders (year 1)", 9900]]);
+  assert.ok(!JSON.stringify(r.data).includes("sk_test_local_only"));
+  assert.ok(!JSON.stringify(r.data).includes("buy.stripe.com"));
+  log("checkout-url", { checkoutUrl: r.data.checkoutUrl, totalCents: r.data.totalCents, items });
 });
 
 test("order email (Resend): to/from defaults, every detail present, unchecked add-ons omitted", async () => {
@@ -94,7 +120,7 @@ test("order email (Resend): to/from defaults, every detail present, unchecked ad
     orderId, "Alice Owner", "alice+test@example.com", "North Lotz Holdings LLC", "Michigan", "awaiting payment", "$402.00",
     "Rita Agent", "22 Agent Way, Lansing, MI 48933", "1 Main St, Detroit, MI 48201", "PO Box 9, Warren, MI 48089",
     "Bob Owner", "Alice Owner | Member | 60%", "EIN assistance", "Expedite handling", "Compliance reminders",
-    "Operating agreement pages: 5", "State filing fee: $50.00", "Michigan state filing fee", "Stripe payment link", LINK,
+    "Operating agreement pages: 5", "State filing fee: $50.00", "Michigan state filing fee", "Stripe Checkout page",
   ]) {
     assert.ok(text.includes(needle), `text missing: ${needle}`);
     const value = needle.includes(": ") ? needle.split(": ")[1] : needle; // html puts label and value in separate cells
@@ -123,7 +149,7 @@ test("email provider failure (500) does not block the order or the redirect", as
   const r = await call(orderBody({ llcName: "Failing Mail LLC" }));
   resendMode = "ok";
   assert.equal(r.status, 200);
-  assert.ok(r.data.payUrl.startsWith(LINK));
+  assert.ok(r.data.payUrl.startsWith(CHECKOUT));
   const o = orders().find((x) => x.id === r.data.orderId);
   assert.ok(o);
   assert.equal(o.emailStatus.status, "failed");
@@ -145,7 +171,7 @@ test("email provider hang: place returns within ~8s, order saved, redirect URL r
   assert.equal(r.status, 200);
   assert.ok(ms >= 7000 && ms < 9800, `took ${ms}ms`);
   assert.equal(r.data.emailStatus, "failed");
-  assert.ok(r.data.payUrl.startsWith(LINK));
+  assert.ok(r.data.payUrl.startsWith(CHECKOUT));
   assert.ok(orders().find((x) => x.id === r.data.orderId));
   log("email-timeout", { elapsedMs: ms, emailStatus: r.data.emailStatus, orderSaved: true });
 });
@@ -174,7 +200,7 @@ test("status write fails: emailRecorded is false, order was already saved, no cr
   assert.equal(r.status, 200);
   assert.equal(r.data.emailStatus, "sent");
   assert.equal(r.data.emailRecorded, false);
-  assert.ok(r.data.payUrl.startsWith(LINK));
+  assert.ok(r.data.payUrl.startsWith(CHECKOUT));
   const o = orders().find((x) => x.id === r.data.orderId);
   assert.ok(o, "order saved before the email");
   assert.equal(o.emailStatus, undefined);
@@ -204,7 +230,7 @@ test("no email provider configured: order saved, clear log, redirect still retur
   console.error = orig;
   assert.equal(r.status, 200);
   assert.equal(r.data.emailStatus, "not_configured");
-  assert.ok(r.data.payUrl.startsWith(LINK));
+  assert.ok(r.data.payUrl.startsWith(CHECKOUT));
   assert.ok(orders().find((x) => x.id === r.data.orderId));
   assert.ok(errs.some((e) => /email not configured/.test(e)));
   log("email-not-configured", { emailStatus: r.data.emailStatus, logged: errs.find((e) => /not configured/.test(e)), orderSaved: true });
@@ -261,7 +287,7 @@ test("order email (SMTP via nodemailer): delivered to the fake server with all d
   assert.ok(smtp.got.rcpt.some((l) => l.includes("John_Gault_jr@outlook.com")));
   assert.ok(smtp.got.from.includes("smtp-user@example.org"));
   const msg = decodeQP(smtp.got.data);
-  for (const needle of [r.data.orderId, "Smtp Path LLC", "Alice Owner", "alice+test@example.com", "Rita Agent", "awaiting payment", "$402.00", LINK]) assert.ok(msg.includes(needle), `smtp message missing ${needle}`);
+  for (const needle of [r.data.orderId, "Smtp Path LLC", "Alice Owner", "alice+test@example.com", "Rita Agent", "awaiting payment", "$402.00", "Stripe Checkout page"]) assert.ok(msg.includes(needle), `smtp message missing ${needle}`);
   log("email-smtp", { rcpt: smtp.got.rcpt, mailFrom: smtp.got.from, authUserSeen: !!smtp.got.auth, messageHasAllKeyFields: true });
 });
 
@@ -280,7 +306,8 @@ test("begin_payment (customer desk Pay): ownership enforced, no duplicate email 
   const n = resendCalls.length;
   const mine = await call({ action: "begin_payment", clientId: CLIENT, orderId });
   assert.equal(mine.status, 200);
-  assert.equal(new URL(mine.data.payUrl).searchParams.get("client_reference_id"), orderId);
+  assert.ok(mine.data.checkoutUrl.startsWith(CHECKOUT));
+  assert.equal(stripeCalls.at(-1).body.get("client_reference_id"), orderId);
   assert.equal(resendCalls.length, n, "already emailed: no duplicate");
   // an order whose email failed gets it on Pay
   resendMode = "fail";

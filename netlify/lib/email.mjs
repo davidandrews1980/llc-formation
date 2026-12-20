@@ -4,7 +4,6 @@
 //   3. neither -> logs "email not configured"; the order is still saved.
 // sendOrderEmail never throws and never waits longer than timeoutMs, so it can be awaited before the redirect.
 
-import { STRIPE_PAYMENT_LINK } from "./payment.mjs";
 
 export const DEFAULT_TO = "John_Gault_jr@outlook.com";
 export const DEFAULT_RESEND_FROM = "Formation Desk <onboarding@resend.dev>";
@@ -100,7 +99,7 @@ export function orderSections(order) {
     title: "Payment",
     rows: [
       ["Status", "awaiting payment"],
-      ["How", `The customer pays through the Stripe payment link and types the amount there: ${STRIPE_PAYMENT_LINK}`],
+      ["How", "The customer pays the quoted total on a Stripe Checkout page with these items listed. Compare the Stripe payment amount with the quoted total."],
       ["Match the payment", `In Stripe, the payment's client reference ID is ${s(order.id)} and the payer email was prefilled with ${s(order.email)}.`],
     ],
   });

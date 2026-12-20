@@ -413,7 +413,16 @@ function footer() {
 }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 
+function checkoutBanner() {
+  const c = new URLSearchParams(location.search).get("checkout");
+  if (c === "success") return `<div class="wrap" style="padding-top:1rem"><div class="card" role="status" style="border-color:var(--pine)"><h2 style="margin-top:0">Thank you. Your payment went through.</h2><p>We received your payment and your order is on our desk. We will email you about the next steps for your filing.</p><p><a href="/app">Open your desk</a></p></div></div>`;
+  if (c === "canceled") return `<div class="wrap" style="padding-top:1rem"><div class="card" role="status"><h2 style="margin-top:0">Payment canceled</h2><p>Nothing was charged. Your order is saved on your desk, and you can pay from there whenever you are ready.</p><p><a href="/app">Open your desk</a> · <a href="/form">Back to the wizard</a></p></div></div>`;
+  return "";
+}
 function home() {
+  return checkoutBanner() + homeBody();
+}
+function homeBody() {
   const cheap = [...STATES].sort((a,b)=>a.feeCents-b.feeCents).slice(0,4);
   return header(true) + `<section class="hero"><div class="wrap grid" style="grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr);gap:2.5rem">
     <div>
@@ -727,7 +736,7 @@ function admin() {
       <div class="card"><p class="kicker">Orders</p><p style="font-family:Fraunces,serif;font-size:2rem">${orders.length}</p></div>
     </div>
     <div class="card" style="margin-top:1.2rem"><h3>Payments</h3>
-      <p class="small mist">Submitting an order saves it, emails it to the desk inbox, and sends the customer to the Stripe payment link, Orders show the quoted total and stay "awaiting payment" until you record the paid amount and mark them paid here.</p>
+      <p class="small mist">Submitting an order saves it, emails it to the desk inbox, and sends the customer to a Stripe Checkout page priced for their exact total, Orders show the quoted total and stay "awaiting payment" until you record the paid amount and mark them paid here.</p>
     </div>
     <h3 style="margin-top:1.6rem">Orders</h3>
     ${orders.length?orders.map(o=>`<div class="card" style="margin-top:.6rem;display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap">
@@ -786,8 +795,9 @@ function harvest() {
 // payment link (the server returns the URL with client_reference_id and prefilled_email). The payer types
 // the amount on Stripe. The page never sets "paid"; only the operator can (OPERATOR_KEY).
 function goToPayment(data) {
-  if (!data || typeof data.payUrl !== "string" || !data.payUrl.startsWith("https://buy.stripe.com/")) throw new Error("the desk did not return a Stripe payment link");
-  location.assign(data.payUrl);
+  const url = data && typeof data.checkoutUrl === "string" ? data.checkoutUrl : "";
+  if (!url.startsWith("https://checkout.stripe.com/")) throw new Error((data && data.checkoutError) || "the desk did not return a Stripe Checkout page");
+  location.assign(url);
 }
 
 async function placeOrder() {
@@ -825,8 +835,8 @@ async function placeOrder() {
     goToPayment(data);
   } catch (e) {
     // The order is saved; show it on the desk, which has a Pay button.
+    if (err) err.textContent = "Your order is saved, but the payment page could not open: " + e.message + " Use Pay on your desk to try again.";
     payNote = "Your order is saved, but the payment page could not open: " + e.message;
-    go("/app?placed="+(data.orderId||""));
   }
 }
 
@@ -865,7 +875,7 @@ function bind() {
       // Customers cannot mark an order paid. Pay re-sends the order to the desk and opens the Stripe link.
       payNote = "Opening the Stripe payment page…";
       render();
-      desk("begin_payment", { orderId: b.dataset.pay }).then(data => { applyDesk(data); goToPayment(data); }).catch(e => { payNote = ""; deskNote = e.message; render(); });
+      desk("begin_payment", { orderId: b.dataset.pay }).then(data => { applyDesk(data); goToPayment(data); }).catch(e => { payNote = ""; deskNote = "The payment page could not open: " + e.message; render(); });
       return;
     }
     if (b.dataset.saveamt) {
