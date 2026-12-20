@@ -82,7 +82,10 @@ textarea{height:auto;min-height:6rem;padding:.75rem;resize:vertical}
 .more-ad{margin-top:1rem;border:1px dashed var(--line);border-radius:.6rem;padding:.8rem 1rem;text-align:center;background:var(--paper)}
 .more + .foot{margin-top:2.5rem}
 .foot{border-top:1px solid var(--line);background:var(--cream);padding:2.5rem 0;margin-top:3rem;font-size:.875rem;color:var(--mist)}
-.sticky{position:sticky;bottom:0;background:rgba(243,239,230,.94);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:.8rem 0;margin-top:1.5rem}
+/* Netlify injects a "Powered by Netlify" badge (iframe#nl-badge-frame) fixed at the bottom-right.
+     On phones it sat on top of the wizard's Continue button, so taps did nothing. Keep it hidden. */
+  #nl-badge-frame,#nl-hud-frame{display:none!important;visibility:hidden!important;pointer-events:none!important}
+  .sticky{position:sticky;bottom:0;z-index:5;background:rgba(243,239,230,.94);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:.8rem 0;margin-top:1.5rem}
 .warn{color:var(--danger)}
 .ok{color:var(--pine)}
 table{width:100%;border-collapse:collapse;font-size:.875rem}
@@ -114,6 +117,13 @@ th{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--mis
   .pf-consent button{height:2.75rem;min-width:44px;padding:0 .6rem;flex:none}}
 @media (max-width:30rem){.pf-consent{left:.5rem;right:.5rem;bottom:.5rem;max-width:none}}
 @media(max-width:720px){.dl{grid-template-columns:1fr}.hero{padding:2.5rem 0}h1{font-size:2rem!important}
+  /* Phones: the cookie notice sits at the top, and the wizard buttons stay pinned above the bottom edge,
+     so nothing fixed at the bottom can cover Continue / Back. */
+  @media (max-width:600px){
+    .pf-consent{top:.6rem;bottom:auto;left:.6rem;right:.6rem;max-width:none}
+    main[data-wizard-step] .sticky{position:fixed;left:0;right:0;bottom:0;margin-top:0;padding:.7rem 1rem calc(.7rem + env(safe-area-inset-bottom,0px));z-index:40}
+    main[data-wizard-step]{padding-bottom:6.5rem!important}
+  }
 </style>
 </head>
 <body>
@@ -200,6 +210,22 @@ function approvalHtml(name, code) {
   return `<div class="name-warn" role="status" style="margin-top:.8rem;padding:.7rem .8rem;border-radius:.45rem;background:var(--paper);border-left:3px solid #8a5a1a">
     <p class="small" style="margin:0"><strong>This name has a word the state restricts.</strong></p><ul class="small" style="margin:.4rem 0 0;padding-left:1.1rem">${list}</ul>
     <label class="small" style="display:flex;gap:.5rem;align-items:center;min-height:44px;margin-top:.3rem"><input type="checkbox" id="name-ack" ${draft.nameAck === String(name||"").trim() ? "checked" : ""}/> I understand this word may need approval or a license before the state accepts the name.</label></div>`;
+}
+function stepIssue() {
+  if (draft.step===1) return nameIssue(draft.llcName, draft.stateCode) || (needsAck(draft.llcName, draft.stateCode) ? "Tick the box under the name to confirm you've read the note about restricted words." : "");
+  const miss = (pairs) => { const m = pairs.filter(([,v]) => !String(v||"").trim()).map(([k]) => k); return m.length ? "Fill in " + (m.length>1 ? m.slice(0,-1).join(", ") + " and " + m[m.length-1] : m[0]) + " to continue." : ""; };
+  if (draft.step===2) {
+    let msg = miss([["the street", draft.principal.street], ["the city", draft.principal.city], ["the ZIP", draft.principal.zip]]);
+    return msg;
+  }
+  if (draft.step===3) return miss([["the agent name", draft.ra.name], ["the agent street", draft.ra.street], ["the agent city", draft.ra.city], ["the agent ZIP", draft.ra.zip]]);
+  if (draft.step===4) {
+    if (!draft.members.every(m => m.name.trim())) return "Add a name for every member to continue.";
+    if (!draft.organizer.trim()) return "Add the organizer (usually the first member) to continue.";
+    if (ownershipTotal()!==100) return "Ownership must total 100%. It is " + ownershipTotal() + "% right now.";
+    return "";
+  }
+  return "";
 }
 function canNext() {
   if (draft.step===1) return !nameIssue(draft.llcName, draft.stateCode) && !needsAck(draft.llcName, draft.stateCode);
@@ -615,6 +641,7 @@ function wizard() {
         <p class="small mist">Preparation is free. You pay the state fee — ${money(q.fee)} in ${esc(st.name)}.</p>
         <ol class="steps">${STEPS.map((l,i)=>`<li><button data-go="${i}" class="${i===draft.step?"on":i<draft.step?"done":""}">${i+1}. ${l}</button></li>`).join("")}</ol>
         <div class="card" style="margin-top:1.4rem">${body}</div>
+        <p class="warn small" id="step-err" role="alert" style="margin:1rem 0 0;min-height:1.2em"></p>
         <div class="sticky wrap" style="max-width:none;display:flex;justify-content:space-between;gap:.6rem">
           <button class="btn ghost" data-act="back" ${draft.step===0?"disabled":""}>Back</button>
           ${draft.step<7?`<button class="btn" data-act="next">${nextLabels[draft.step]}</button>`:""}
@@ -854,12 +881,14 @@ function bind() {
     const act = b.dataset.act;
     if (act === "back-state") { draft.step = 0; persist(); render(); }
     if (act === "back") { harvest(); draft.step = Math.max(0, draft.step-1); persist(); render(); }
-    if (act === "next") { harvest(); if (!canNext()) { const m = document.getElementById("llcName-err"); if (m && draft.step===1) m.textContent = nameIssue(draft.llcName, draft.stateCode) || (needsAck(draft.llcName, draft.stateCode) ? "Tick the box under the name to confirm you've read the note about restricted words." : ""); return; } draft.step = Math.min(7, draft.step+1); persist(); render(); }
+    if (act === "next") { harvest(); if (!canNext()) { const msg = stepIssue(); const m = document.getElementById("llcName-err"); if (m && draft.step===1) m.textContent = msg; const se = document.getElementById("step-err"); if (se) { se.textContent = msg; se.scrollIntoView({block:"center", behavior:"smooth"}); } return; } draft.step = Math.min(7, draft.step+1); persist(); render(); if (window.matchMedia("(max-width:600px)").matches) window.scrollTo(0, 0); }
     if (act === "add-mem") { harvest(); draft.members.push({name:"", title:"Member", street:"", city:"", state:draft.stateCode, zip:"", ownership:0}); persist(); render(); }
     if (act === "del-mem") { harvest(); draft.members.splice(+b.dataset.i,1); persist(); render(); }
     if (act === "copy-office") {
-      draft.ra = {name: draft.members[0]?.name || draft.organizer, street: draft.principal.street, city: draft.principal.city, state: draft.stateCode, zip: draft.principal.zip};
+      harvest();
+      draft.ra = {name: (draft.members[0]?.name || draft.organizer || draft.ra.name || "").trim(), street: draft.principal.street, city: draft.principal.city, state: draft.stateCode, zip: draft.principal.zip};
       persist(); render();
+      if (!draft.ra.name) { const se = document.getElementById("step-err"); if (se) se.textContent = "Office address copied. Add the agent's name to continue."; const an = document.getElementById("ra-name"); if (an) an.focus(); }
     }
     if (act === "place") placeOrder();
     if (act === "signin") {
