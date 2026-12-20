@@ -1,0 +1,21 @@
+# Pathway Formation — LLC Filing Desk
+
+> Online LLC articles of organization wizard, 50-state filing fee table, and free LLC name checker by Pathway Devs (John Gault & Sons LLC).
+
+## Key Capabilities
+- Guided LLC formation wizard for all 50 US states with pass-through state filing fees.
+- Free 50-State LLC Name Check tool.
+- Optional add-ons: EIN preparation ($99), Operating Agreement (free through 3 pages), expedite handling, compliance reminders ($99/year), and optional Command desk ($10/month).
+
+## Public Pages
+- [Home](https://pathwaydevs.software/)
+- [LLC Formation Wizard](https://pathwaydevs.software/form)
+- [Free 50-State LLC Name Check](https://pathwaydevs.software/llc-name-check/)
+- [50-State LLC Filing Fees](https://pathwaydevs.software/llc-fees)
+- [Learn](https://pathwaydevs.software/learn)
+- [Contact](https://pathwaydevs.software/contact)
+
+## Contact
+- Email: support@pathwaydevs.org
+- Main Site: https://pathwaydevs.tech/
+- Legal Note: Not a licensed attorney. Not legal advice.

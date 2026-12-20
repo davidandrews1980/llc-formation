@@ -31,7 +31,7 @@
   --pine:#2c4a3e;--pine-2:#3d6354;--mist:#6b6560;--line:#d5ccbc;--danger:#8f2d2d;
   --shadow:0 0 0 1px rgba(22,27,30,.06),0 1px 2px -1px rgba(22,27,30,.06),0 2px 4px rgba(22,27,30,.04);
 }
-*{box-sizing:border-box}html,body{margin:0;background:var(--paper);color:var(--ink);font-family:Figtree,system-ui,sans-serif;line-height:1.55;min-height:100%}
+*{box-sizing:border-box}html,body{margin:0;background:var(--paper);color:var(--ink);font-family:Figtree,system-ui,sans-serif;line-height:1.55;min-height:100%;overflow-x:clip}
 h1,h2,h3{font-family:Fraunces,Georgia,serif;letter-spacing:-.02em;line-height:1.15;font-weight:500;margin:0}
 a{color:inherit}button,select,input,textarea{font:inherit}button{cursor:pointer}
 .wrap{max-width:72rem;margin:0 auto;padding:0 1rem}
@@ -98,6 +98,8 @@ th{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--mis
 .pf-consent button{height:2rem;padding:0 .8rem;border-radius:.4rem;border:0;font-size:.8rem;font-weight:500;background:var(--paper);color:var(--ink)}
 .pf-consent button.pf-no{background:transparent;color:var(--paper);box-shadow:inset 0 0 0 1px rgba(251,248,241,.35)}
 .pf-consent[hidden]{display:none}
+.hero-grid{grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr);gap:2.5rem}
+@media (max-width:768px){.hero-grid{grid-template-columns:minmax(0,1fr);gap:1.5rem}.top{flex-wrap:wrap;gap:.5rem}.ink-card{padding:1rem}}
 .wiz-cols{grid-template-columns:minmax(0,1.6fr) minmax(16rem,.8fr);gap:2rem}
 @media (max-width:600px){.wiz-cols{grid-template-columns:minmax(0,1fr)}
   .wiz-cols > div, .wiz-cols > aside{padding:0 .1rem}
@@ -383,9 +385,9 @@ function header(dark) {
   </header>`;
 }
 const MORE_PATHWAY = [
-  ["Pathway Permissions","See what your apps can see. Plain-English permissions, clear risk flags and a power mode for Android.","https://play.google.com/store/apps/details?id=com.pathwaydevs.permissions","Coming to Google Play"],
+  ["Pathway Permissions","See what your apps can see. Plain-English permissions, clear risk flags and a power mode for Android.","https://pathwaydevs.tech/apps/","Learn more"],
   ["PolicyPilot","Draft the policies your business runs on, right on the web.","https://pathwaydevs.online","Open PolicyPilot"],
-  ["Pathway Total Compliance","A privacy policy and terms in minutes. Answer a short questionnaire, download a ready-to-edit policy. Free, no account.","https://pathwayapps.tech","Open Total Compliance"],
+  ["Pathway Total Compliance","Website privacy policy, terms of service, and compliance suite built from a guided questionnaire.","https://pathwayapps.tech","Open Total Compliance"],
   ["AutoBridge","Free to use, with no subscription. Open it and see.","https://pathwaydevs.store","Open AutoBridge"],
   ["Round Table","Stay at the table. Open talk, a project you can finish, or both, with a seat for every voice.","https://a.pathwaydevs.me","Open Round Table"],
   ["AI Reality","Step into the room: a live conversation among multiple AIs.","https://b.pathwaydevs.me","Enter the room"]
@@ -414,8 +416,32 @@ function footer() {
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 
 function checkoutBanner() {
-  const c = new URLSearchParams(location.search).get("checkout");
-  if (c === "success") return `<div class="wrap" style="padding-top:1rem"><div class="card" role="status" style="border-color:var(--pine)"><h2 style="margin-top:0">Thank you. Your payment went through.</h2><p>We received your payment and your order is on our desk. We will email you about the next steps for your filing.</p><p><a href="/app">Open your desk</a></p></div></div>`;
+  const q = new URLSearchParams(location.search);
+  const c = q.get("checkout");
+  const sid = q.get("session_id") || "";
+  if (c === "success") {
+    if (sid) {
+      setTimeout(() => {
+        fetch("/.netlify/functions/verify-checkout-session?session_id=" + encodeURIComponent(sid))
+          .then(r => r.json())
+          .then(d => {
+            const el = document.getElementById("checkout-status-box");
+            if (!el) return;
+            if (d && d.paid === true) {
+              el.innerHTML = '<h2 style="margin-top:0">Thank you. Your payment went through.</h2><p>We confirmed your payment and your order is on our desk. We will email you about the next steps for your filing.</p><p><a href="/app">Open your desk</a></p>';
+            } else {
+              el.innerHTML = '<h2 style="margin-top:0">Order received — awaiting payment confirmation</h2><p>Your order is saved on your desk, and we have not yet received a confirmed payment for this session. If you just paid, refresh in a moment or check your desk.</p><p><a href="/app">Open your desk</a></p>';
+            }
+          })
+          .catch(() => {
+            const el = document.getElementById("checkout-status-box");
+            if (el) el.innerHTML = '<h2 style="margin-top:0">Order received — checking payment status</h2><p>Please open your desk to verify your payment status.</p><p><a href="/app">Open your desk</a></p>';
+          });
+      }, 0);
+      return `<div class="wrap" style="padding-top:1rem"><div id="checkout-status-box" class="card" role="status" style="border-color:var(--pine)"><h2 style="margin-top:0">Verifying your payment…</h2><p>Please wait a moment while we confirm your checkout session.</p></div></div>`;
+    }
+    return `<div class="wrap" style="padding-top:1rem"><div class="card" role="status"><h2 style="margin-top:0">Order received — awaiting payment confirmation</h2><p>Open your desk to view your order and payment status.</p><p><a href="/app">Open your desk</a></p></div></div>`;
+  }
   if (c === "canceled") return `<div class="wrap" style="padding-top:1rem"><div class="card" role="status"><h2 style="margin-top:0">Payment canceled</h2><p>Nothing was charged. Your order is saved on your desk, and you can pay from there whenever you are ready.</p><p><a href="/app">Open your desk</a> · <a href="/form">Back to the wizard</a></p></div></div>`;
   return "";
 }
@@ -424,7 +450,7 @@ function home() {
 }
 function homeBody() {
   const cheap = [...STATES].sort((a,b)=>a.feeCents-b.feeCents).slice(0,4);
-  return header(true) + `<section class="hero"><div class="wrap grid" style="grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr);gap:2.5rem">
+  return header(true) + `<section class="hero"><div class="wrap grid hero-grid">
     <div>
       <p class="k">Pathway Devs · Formation desk</p>
       <h1>Make the company official. Keep the fees clear.</h1>
